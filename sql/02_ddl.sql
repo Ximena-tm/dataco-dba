@@ -1,89 +1,107 @@
--- DDL final de la base normalizada (3FN). Ejecutar en la base dataco, esquema public.
+-- 1. Limpiar esquema public sin tocar staging
+DROP SCHEMA IF EXISTS public CASCADE;
+CREATE SCHEMA public;
 
--- Funcion de limpieza: quita espacios de mas y pasa vacios a NULL
-CREATE FUNCTION limpiar_texto(t TEXT) RETURNS TEXT
+-- 2. Función de limpieza de espacios (Regla A07)
+CREATE OR REPLACE FUNCTION clean_text(t TEXT) RETURNS TEXT
 LANGUAGE sql IMMUTABLE AS
 $$ SELECT NULLIF(TRIM(REGEXP_REPLACE(t, '\s+', ' ', 'g')), '') $$;
 
-CREATE TABLE departamento (
-  id_departamento INT PRIMARY KEY,
-  nombre          TEXT NOT NULL
+-- 3. Creación de tablas OLTP en inglés (3FN + auditoría OLAP)
+CREATE TABLE department (
+    department_id INT PRIMARY KEY,
+    department_name TEXT NOT NULL,
+    updated_at TIMESTAMP DEFAULT NOW()
 );
 
-CREATE TABLE categoria (
-  id_categoria    INT PRIMARY KEY,
-  nombre          TEXT NOT NULL,   -- sin UNIQUE: "Electronics" existe con 2 ids
-  id_departamento INT NOT NULL REFERENCES departamento
+CREATE TABLE category (
+    category_id INT PRIMARY KEY,
+    category_name TEXT NOT NULL, -- Sin UNIQUE por Electronics (IDs 13 y 37, Regla A09)
+    department_id INT NOT NULL REFERENCES department(department_id),
+    updated_at TIMESTAMP DEFAULT NOW()
 );
 
-CREATE TABLE producto (
-  id_producto  INT PRIMARY KEY,
-  nombre       TEXT NOT NULL UNIQUE,
-  precio       NUMERIC(10,2),      -- precio de catalogo; NULL en productos inferidos de logs
-  imagen_url   TEXT,
-  id_categoria INT REFERENCES categoria,
-  origen       TEXT NOT NULL CHECK (origen IN ('ventas','inferido_logs'))
+CREATE TABLE product (
+    product_id INT PRIMARY KEY,
+    product_name TEXT NOT NULL UNIQUE,
+    catalog_price NUMERIC(10,2),
+    image_url TEXT,
+    category_id INT REFERENCES category(category_id),
+    source_origin TEXT NOT NULL CHECK (source_origin IN ('sales', 'inferred_logs')),
+    updated_at TIMESTAMP DEFAULT NOW()
 );
 
 CREATE TABLE region (
-  id_region SERIAL PRIMARY KEY,
-  nombre    TEXT NOT NULL UNIQUE,
-  mercado   TEXT NOT NULL
+    region_id SERIAL PRIMARY KEY,
+    region_name TEXT NOT NULL UNIQUE,
+    market TEXT NOT NULL,
+    updated_at TIMESTAMP DEFAULT NOW()
 );
 
-CREATE TABLE ubicacion (
-  id_ubicacion SERIAL PRIMARY KEY,
-  ciudad       TEXT,
-  estado       TEXT,
-  pais         TEXT NOT NULL,
-  id_region    INT REFERENCES region,
-  UNIQUE (ciudad, estado, pais)
+CREATE TABLE location (
+    location_id SERIAL PRIMARY KEY,
+    city TEXT,
+    state TEXT,
+    country TEXT NOT NULL,
+    region_id INT REFERENCES region(region_id),
+    updated_at TIMESTAMP DEFAULT NOW(),
+    UNIQUE (city, state, country)
 );
 
-CREATE TABLE cliente (
-  id_cliente    INT PRIMARY KEY,
-  nombre        TEXT,
-  apellido      TEXT,              -- 8 filas vacias en el origen
-  segmento      TEXT,
-  calle         TEXT,
-  codigo_postal TEXT,              -- 3 filas vacias en el origen
-  latitud       NUMERIC(9,6),
-  longitud      NUMERIC(9,6),
-  correo        TEXT,              -- sintetico (Faker): el origen trae XXXXXXXXX en todas las filas
-  telefono      TEXT,              -- sintetico (Faker)
-  id_ubicacion  INT REFERENCES ubicacion
+CREATE TABLE customer (
+    customer_id INT PRIMARY KEY,
+    first_name TEXT,
+    last_name TEXT,
+    segment TEXT,
+    street TEXT,
+    zip_code TEXT,
+    latitude NUMERIC(9,6),
+    longitude NUMERIC(9,6),
+    email TEXT,
+    phone TEXT,
+    location_id INT REFERENCES location(location_id),
+    updated_at TIMESTAMP DEFAULT NOW()
 );
 
-CREATE TABLE pedido (
-  id_pedido             INT PRIMARY KEY,
-  id_cliente            INT NOT NULL REFERENCES cliente,
-  fecha_pedido          TIMESTAMP NOT NULL,
-  fecha_envio           TIMESTAMP,
-  estado                TEXT NOT NULL,
-  tipo_pago             TEXT,
-  modo_envio            TEXT,
-  estado_entrega        TEXT,
-  dias_envio_programado INT,
-  riesgo_retraso        INT CHECK (riesgo_retraso IN (0,1)),
-  id_destino            INT REFERENCES ubicacion
-  -- dias_envio_real se calcula: fecha_envio::date - fecha_pedido::date
+CREATE TABLE orders (
+    order_id INT PRIMARY KEY,
+    customer_id INT NOT NULL REFERENCES customer(customer_id),
+    order_date TIMESTAMP NOT NULL,
+    shipping_date TIMESTAMP,
+    order_status TEXT NOT NULL,
+    payment_type TEXT,
+    shipping_mode TEXT,
+    delivery_status TEXT,
+    scheduled_shipping_days INT,
+    late_delivery_risk INT CHECK (late_delivery_risk IN (0, 1)),
+    destination_location_id INT REFERENCES location(location_id),
+    updated_at TIMESTAMP DEFAULT NOW()
 );
 
-CREATE TABLE detalle_pedido (
-  id_detalle      INT PRIMARY KEY,   -- order_item_id
-  id_pedido       INT NOT NULL REFERENCES pedido,
-  id_producto     INT NOT NULL REFERENCES producto,
-  cantidad        INT NOT NULL CHECK (cantidad > 0),
-  precio_unitario NUMERIC(10,2),     -- precio al momento de la compra
-  descuento       NUMERIC(10,2) DEFAULT 0,
-  ganancia        NUMERIC(12,2)      -- 18.7 % son negativas: se conservan
+CREATE TABLE order_item (
+    order_item_id INT PRIMARY KEY,
+    order_id INT NOT NULL REFERENCES orders(order_id),
+    product_id INT NOT NULL REFERENCES product(product_id),
+    quantity INT NOT NULL CHECK (quantity > 0),
+    unit_price NUMERIC(10,2),
+    discount NUMERIC(10,2) DEFAULT 0,
+    profit NUMERIC(12,2),
+    updated_at TIMESTAMP DEFAULT NOW()
 );
 
-CREATE TABLE visita (
-  id_visita   BIGSERIAL PRIMARY KEY,
-  id_producto INT NOT NULL REFERENCES producto,
-  fecha_hora  TIMESTAMP NOT NULL,
-  ip          INET,
-  evento      TEXT NOT NULL DEFAULT 'vista'
-              CHECK (evento IN ('vista','agregar_carrito'))
+CREATE TABLE web_visit (
+    visit_id BIGSERIAL PRIMARY KEY,
+    product_id INT NOT NULL REFERENCES product(product_id),
+    visit_timestamp TIMESTAMP NOT NULL,
+    ip_address INET,
+    event_type TEXT NOT NULL DEFAULT 'view' CHECK (event_type IN ('view', 'add_to_cart'))
 );
+
+-- 4. Índices para acelerar extracciones hacia OLAP
+CREATE INDEX idx_orders_date ON orders(order_date);
+CREATE INDEX idx_orders_customer ON orders(customer_id);
+CREATE INDEX idx_order_item_order ON order_item(order_id);
+CREATE INDEX idx_order_item_product ON order_item(product_id);
+CREATE INDEX idx_web_visit_product ON web_visit(product_id);
+CREATE INDEX idx_web_visit_ts ON web_visit(visit_timestamp);
+

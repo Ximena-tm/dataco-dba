@@ -1,4 +1,3 @@
--- Seguridad con minimo privilegio Ejecutar con el usuario maestro.
 -- Las contrasenas NO van en este archivo
 
 -- Paso 1. Quitar lo automatico de PUBLIC

@@ -5,12 +5,11 @@
 GRANT pg_monitor TO grafana_user;
 
 -- ===== NEGOCIO =====
--- N1 Ventas y ganancia por mes (Time series)
 SELECT date_trunc('month', p.fecha_pedido) AS time,
        SUM(d.precio_unitario * d.cantidad - d.descuento) AS ventas,
        SUM(d.ganancia) AS ganancia
 FROM pedido p JOIN detalle_pedido d ON d.id_pedido = p.id_pedido
-WHERE p.estado NOT IN ('CANCELED','SUSPECTED_FRAUD') AND $__timeFilter(p.fecha_pedido)
+WHERE p.estado NOT IN ('CANCELED','SUSPECTED_FRAUD')
 GROUP BY 1 ORDER BY 1;
 
 -- N2 Rentabilidad por categoria (Table)
