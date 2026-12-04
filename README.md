@@ -1,4 +1,4 @@
-#Administración de Base de Datos 2027-01
+# Administración de Base de Datos 2027-01
 Base de datos OLTP DataCo (Meridiano)
 
 Proyecto final de Administración de Base de Datos. Una base de datos PostgreSQL normalizada (3FN, nombres en inglés) construida a partir de los datos de DataCo Smart Supply Chain: 180,519 líneas de pedido, 65,752 pedidos, 20,652 clientes, 122 productos y 469,977 visitas web.
