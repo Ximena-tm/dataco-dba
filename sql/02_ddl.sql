@@ -1,89 +1,113 @@
--- DDL final de la base normalizada (3FN). Ejecutar en la base dataco, esquema public.
+-- OLTP schema in third normal form (3NF). Run on database dataco, schema public.
+-- Names are in English. Constraints are part of the DDL, so the load itself
+-- proves that the data respects them.
 
--- Funcion de limpieza: quita espacios de mas y pasa vacios a NULL
-CREATE FUNCTION limpiar_texto(t TEXT) RETURNS TEXT
+-- Text cleaning: collapses spaces and turns empty strings into NULL
+CREATE FUNCTION clean_text(t TEXT) RETURNS TEXT
 LANGUAGE sql IMMUTABLE AS
 $$ SELECT NULLIF(TRIM(REGEXP_REPLACE(t, '\s+', ' ', 'g')), '') $$;
 
-CREATE TABLE departamento (
-  id_departamento INT PRIMARY KEY,
-  nombre          TEXT NOT NULL
+-- Keeps updated_at current on every UPDATE (DEFAULT NOW() only covers INSERT)
+CREATE FUNCTION set_updated_at() RETURNS trigger
+LANGUAGE plpgsql AS
+$$ BEGIN NEW.updated_at := NOW(); RETURN NEW; END $$;
+
+CREATE TABLE department (
+  department_id   INT PRIMARY KEY,
+  department_name TEXT NOT NULL UNIQUE,
+  updated_at      TIMESTAMP NOT NULL DEFAULT NOW()
 );
 
-CREATE TABLE categoria (
-  id_categoria    INT PRIMARY KEY,
-  nombre          TEXT NOT NULL,   -- sin UNIQUE: "Electronics" existe con 2 ids
-  id_departamento INT NOT NULL REFERENCES departamento
+CREATE TABLE category (
+  category_id   INT PRIMARY KEY,
+  category_name TEXT NOT NULL,        -- no UNIQUE: "Electronics" exists with 2 ids
+  department_id INT NOT NULL REFERENCES department,
+  updated_at    TIMESTAMP NOT NULL DEFAULT NOW()
 );
 
-CREATE TABLE producto (
-  id_producto  INT PRIMARY KEY,
-  nombre       TEXT NOT NULL UNIQUE,
-  precio       NUMERIC(10,2),      -- precio de catalogo; NULL en productos inferidos de logs
-  imagen_url   TEXT,
-  id_categoria INT REFERENCES categoria,
-  origen       TEXT NOT NULL CHECK (origen IN ('ventas','inferido_logs'))
+CREATE TABLE product (
+  product_id    INT PRIMARY KEY,
+  product_name  TEXT NOT NULL UNIQUE,
+  catalog_price NUMERIC(10,2),        -- NULL for products inferred from web logs
+  image_url     TEXT,
+  category_id   INT REFERENCES category,
+  source_origin TEXT NOT NULL CHECK (source_origin IN ('sales','inferred_logs')),
+  updated_at    TIMESTAMP NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE region (
-  id_region SERIAL PRIMARY KEY,
-  nombre    TEXT NOT NULL UNIQUE,
-  mercado   TEXT NOT NULL
+  region_id   SERIAL PRIMARY KEY,
+  region_name TEXT NOT NULL UNIQUE,
+  market      TEXT NOT NULL,
+  updated_at  TIMESTAMP NOT NULL DEFAULT NOW()
 );
 
-CREATE TABLE ubicacion (
-  id_ubicacion SERIAL PRIMARY KEY,
-  ciudad       TEXT,
-  estado       TEXT,
-  pais         TEXT NOT NULL,
-  id_region    INT REFERENCES region,
-  UNIQUE (ciudad, estado, pais)
+CREATE TABLE location (
+  location_id SERIAL PRIMARY KEY,
+  city        TEXT,
+  state       TEXT,
+  country     TEXT NOT NULL,
+  region_id   INT REFERENCES region,  -- optional: customer-only places have none
+  updated_at  TIMESTAMP NOT NULL DEFAULT NOW(),
+  UNIQUE (city, state, country)       -- homonym cities need the full triple
 );
 
-CREATE TABLE cliente (
-  id_cliente    INT PRIMARY KEY,
-  nombre        TEXT,
-  apellido      TEXT,              -- 8 filas vacias en el origen
-  segmento      TEXT,
-  calle         TEXT,
-  codigo_postal TEXT,              -- 3 filas vacias en el origen
-  latitud       NUMERIC(9,6),
-  longitud      NUMERIC(9,6),
-  correo        TEXT,              -- sintetico (Faker): el origen trae XXXXXXXXX en todas las filas
-  telefono      TEXT,              -- sintetico (Faker)
-  id_ubicacion  INT REFERENCES ubicacion
+CREATE TABLE customer (
+  customer_id INT PRIMARY KEY,
+  first_name  TEXT,
+  last_name   TEXT,                   -- empty in 8 source rows
+  segment     TEXT,
+  street      TEXT,
+  zip_code    TEXT,                   -- empty in 3 source rows (padded to 5 digits)
+  latitude    NUMERIC(9,6),
+  longitude   NUMERIC(9,6),
+  email       TEXT,                   -- synthetic (Faker): the source has XXXXXXXXX
+  phone       TEXT,                   -- synthetic (Faker)
+  location_id INT REFERENCES location,
+  updated_at  TIMESTAMP NOT NULL DEFAULT NOW()
 );
 
-CREATE TABLE pedido (
-  id_pedido             INT PRIMARY KEY,
-  id_cliente            INT NOT NULL REFERENCES cliente,
-  fecha_pedido          TIMESTAMP NOT NULL,
-  fecha_envio           TIMESTAMP,
-  estado                TEXT NOT NULL,
-  tipo_pago             TEXT,
-  modo_envio            TEXT,
-  estado_entrega        TEXT,
-  dias_envio_programado INT,
-  riesgo_retraso        INT CHECK (riesgo_retraso IN (0,1)),
-  id_destino            INT REFERENCES ubicacion
-  -- dias_envio_real se calcula: fecha_envio::date - fecha_pedido::date
+-- shipping_mode -> scheduled_days holds in the data (3NF), so it has its own table
+CREATE TABLE shipping_mode (
+  shipping_mode_id SERIAL PRIMARY KEY,
+  mode_name        TEXT NOT NULL UNIQUE,
+  scheduled_days   INT NOT NULL,      -- no UNIQUE: two modes may share a deadline
+  updated_at       TIMESTAMP NOT NULL DEFAULT NOW()
 );
 
-CREATE TABLE detalle_pedido (
-  id_detalle      INT PRIMARY KEY,   -- order_item_id
-  id_pedido       INT NOT NULL REFERENCES pedido,
-  id_producto     INT NOT NULL REFERENCES producto,
-  cantidad        INT NOT NULL CHECK (cantidad > 0),
-  precio_unitario NUMERIC(10,2),     -- precio al momento de la compra
-  descuento       NUMERIC(10,2) DEFAULT 0,
-  ganancia        NUMERIC(12,2)      -- 18.7 % son negativas: se conservan
+CREATE TABLE orders (
+  order_id                INT PRIMARY KEY,
+  customer_id             INT NOT NULL REFERENCES customer,
+  order_date              TIMESTAMP NOT NULL,
+  shipping_date           TIMESTAMP,
+  order_status            TEXT NOT NULL,
+  payment_type            TEXT,
+  shipping_mode_id        INT REFERENCES shipping_mode,
+  delivery_status         TEXT,
+  destination_location_id INT REFERENCES location,
+  updated_at              TIMESTAMP NOT NULL DEFAULT NOW(),
+  CONSTRAINT chk_orders_shipping_after_order
+    CHECK (shipping_date IS NULL OR shipping_date >= order_date)
+  -- late_delivery_risk and actual_shipping_days are derived: see vw_order_full
 );
 
-CREATE TABLE visita (
-  id_visita   BIGSERIAL PRIMARY KEY,
-  id_producto INT NOT NULL REFERENCES producto,
-  fecha_hora  TIMESTAMP NOT NULL,
-  ip          INET,
-  evento      TEXT NOT NULL DEFAULT 'vista'
-              CHECK (evento IN ('vista','agregar_carrito'))
+CREATE TABLE order_item (
+  order_item_id INT PRIMARY KEY,
+  order_id      INT NOT NULL REFERENCES orders,
+  product_id    INT NOT NULL REFERENCES product,
+  quantity      INT NOT NULL CHECK (quantity > 0),
+  unit_price    NUMERIC(10,2),        -- price at the time of purchase
+  discount      NUMERIC(10,2) NOT NULL DEFAULT 0,
+  profit        NUMERIC(12,2),        -- 18.7 % are negative: kept as is
+  updated_at    TIMESTAMP NOT NULL DEFAULT NOW(),
+  CONSTRAINT chk_order_item_financials
+    CHECK (unit_price >= 0 AND discount >= 0 AND discount <= quantity * unit_price)
+);
+
+CREATE TABLE web_visit (
+  visit_id        BIGSERIAL PRIMARY KEY,
+  product_id      INT NOT NULL REFERENCES product,
+  visit_timestamp TIMESTAMP NOT NULL,
+  ip_address      INET,
+  event_type      TEXT NOT NULL DEFAULT 'view' CHECK (event_type IN ('view','add_to_cart'))
 );
