@@ -1,0 +1,96 @@
+erDiagram
+direction LR
+DEPARTMENT ||--o{ CATEGORY : groups
+CATEGORY ||--o{ PRODUCT : classifies
+PRODUCT ||--o{ ORDER_ITEM : sold_in
+PRODUCT ||--o{ WEB_VISIT : viewed_in
+CUSTOMER ||--o{ ORDERS : places
+ORDERS ||--|{ ORDER_ITEM : contains
+SHIPPING_MODE ||--o{ ORDERS : ships_via
+LOCATION ||--o{ CUSTOMER : residence_of
+LOCATION ||--o{ ORDERS : destination_of
+REGION |o--o{ LOCATION : groups
+
+DEPARTMENT {
+  int department_id PK
+  text department_name UK
+  timestamp updated_at
+}
+CATEGORY {
+  int category_id PK
+  text category_name
+  int department_id FK
+  timestamp updated_at
+}
+PRODUCT {
+  int product_id PK
+  text product_name UK
+  numeric catalog_price
+  text image_url
+  int category_id FK
+  text source_origin
+  timestamp updated_at
+}
+REGION {
+  int region_id PK
+  text region_name UK
+  text market
+  timestamp updated_at
+}
+LOCATION {
+  int location_id PK
+  text city "UK(city,state,country)"
+  text state "UK(city,state,country)"
+  text country "UK(city,state,country)"
+  int region_id FK
+  timestamp updated_at
+}
+CUSTOMER {
+  int customer_id PK
+  text first_name
+  text last_name
+  text segment
+  text street
+  text zip_code
+  numeric latitude
+  numeric longitude
+  text email
+  text phone
+  int location_id FK
+  timestamp updated_at
+}
+SHIPPING_MODE {
+  int shipping_mode_id PK
+  text mode_name UK
+  int scheduled_days
+  timestamp updated_at
+}
+ORDERS {
+  int order_id PK
+  int customer_id FK
+  int shipping_mode_id FK
+  timestamp order_date
+  timestamp shipping_date
+  text order_status
+  text payment_type
+  text delivery_status
+  int destination_location_id FK
+  timestamp updated_at
+}
+ORDER_ITEM {
+  int order_item_id PK
+  int order_id FK
+  int product_id FK
+  int quantity
+  numeric unit_price
+  numeric discount
+  numeric profit
+  timestamp updated_at
+}
+WEB_VISIT {
+  bigint visit_id PK
+  int product_id FK
+  timestamp visit_timestamp
+  inet ip_address
+  text event_type
+}

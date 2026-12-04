@@ -1,113 +1,128 @@
--- Consultas de los paneles de Grafana (Capitulo 10).
--- Es un archivo de referencia: se copia cada consulta a su panel.
--- No se ejecuta completo con Alt+X (usa macros de Grafana).
--- Primero, solo esta linea, con el usuario maestro (Ctrl+Enter):
-GRANT pg_monitor TO grafana_user;
+-- Grafana panel queries (Chapter 10). Reference file: copy each query into its panel.
+-- Do NOT run the whole file with Alt+X (it uses Grafana macros such as $__timeFilter).
+-- Grafana connects as grafana_user (role readonly + pg_monitor, see 06_security.sql).
+-- Data covers 2015-01-01 to 2018-01-31: set the dashboard time range to that period.
+-- Format: "Time series" only where the query returns a column named time; otherwise "Table".
 
--- ===== NEGOCIO =====
--- N1 Ventas y ganancia por mes (Time series)
-SELECT date_trunc('month', p.fecha_pedido) AS time,
-       SUM(d.precio_unitario * d.cantidad - d.descuento) AS ventas,
-       SUM(d.ganancia) AS ganancia
-FROM pedido p JOIN detalle_pedido d ON d.id_pedido = p.id_pedido
-WHERE p.estado NOT IN ('CANCELED','SUSPECTED_FRAUD') AND $__timeFilter(p.fecha_pedido)
+-- ===== BUSINESS =====
+-- N1 Monthly sales and profit (Time series)
+SELECT date_trunc('month', order_date) AS time,
+       SUM(net_sales) AS sales,
+       SUM(profit)    AS profit
+FROM vw_order_details_enriched
+WHERE order_status NOT IN ('CANCELED','SUSPECTED_FRAUD') AND $__timeFilter(order_date)
 GROUP BY 1 ORDER BY 1;
 
--- N2 Rentabilidad por categoria (Table)
-SELECT c.nombre AS categoria,
-       SUM(d.precio_unitario * d.cantidad - d.descuento) AS ventas,
-       SUM(d.ganancia) AS ganancia,
-       ROUND(100.0 * SUM(d.ganancia) /
-             NULLIF(SUM(d.precio_unitario * d.cantidad - d.descuento), 0), 1) AS margen_pct,
-       ROUND(100.0 * COUNT(*) FILTER (WHERE d.ganancia < 0) / COUNT(*), 1) AS pct_articulos_con_perdida
-FROM detalle_pedido d
-JOIN pedido p ON p.id_pedido = d.id_pedido
-JOIN producto pr ON pr.id_producto = d.id_producto
-JOIN categoria c ON c.id_categoria = pr.id_categoria
-WHERE p.estado NOT IN ('CANCELED','SUSPECTED_FRAUD')
-GROUP BY c.id_categoria, c.nombre ORDER BY ganancia DESC LIMIT 10;
+-- N2 Profitability by category (Table or Bar chart)
+SELECT c.category_name AS category,
+       SUM(e.net_sales) AS sales,
+       SUM(e.profit)    AS profit,
+       ROUND(100.0 * SUM(e.profit) / NULLIF(SUM(e.net_sales), 0), 1) AS margin_pct,
+       ROUND(100.0 * COUNT(*) FILTER (WHERE e.profit < 0) / COUNT(*), 1) AS pct_items_with_loss
+FROM vw_order_details_enriched e
+JOIN product p  ON p.product_id = e.product_id
+JOIN category c ON c.category_id = p.category_id
+WHERE e.order_status NOT IN ('CANCELED','SUSPECTED_FRAUD')
+GROUP BY c.category_id, c.category_name ORDER BY profit DESC LIMIT 10;
 
--- N3 Entregas por modo de envio (Table o Bar chart)
-SELECT modo_envio, COUNT(*) AS pedidos,
-       ROUND(100.0 * AVG(riesgo_retraso), 1) AS pct_riesgo_retraso,
-       ROUND(AVG(dias_envio_programado), 1) AS dias_programados,
-       ROUND(AVG(dias_envio_real), 1) AS dias_reales
-FROM pedido_completo WHERE estado <> 'CANCELED'
-GROUP BY modo_envio ORDER BY pct_riesgo_retraso DESC;
+-- N3 On-time vs late orders by shipping mode (Bar chart, Stacking: Normal)
+-- Late = actual calendar days > scheduled days. Canceled/fraud orders are excluded:
+-- their shipping dates are not meaningful.
+SELECT shipping_mode AS "Shipping mode",
+       COUNT(*) FILTER (WHERE actual_shipping_days <= scheduled_shipping_days) AS "On time",
+       COUNT(*) FILTER (WHERE actual_shipping_days >  scheduled_shipping_days) AS "Late"
+FROM vw_order_full
+WHERE shipping_date IS NOT NULL AND order_status NOT IN ('CANCELED','SUSPECTED_FRAUD')
+GROUP BY shipping_mode ORDER BY 3 DESC;
 
--- N4 Estado de entrega (Pie chart)
-SELECT estado_entrega, COUNT(*) AS pedidos
-FROM pedido GROUP BY 1 ORDER BY 2 DESC;
+-- N4 Promised vs actual days by shipping mode (Bar chart)
+SELECT shipping_mode AS "Shipping mode",
+       ROUND(AVG(scheduled_shipping_days), 2) AS "Promised days",
+       ROUND(AVG(actual_shipping_days), 2)    AS "Actual days"
+FROM vw_order_full
+WHERE shipping_date IS NOT NULL AND order_status NOT IN ('CANCELED','SUSPECTED_FRAUD')
+GROUP BY shipping_mode ORDER BY 3 DESC;
 
--- N5 Ventas y ganancia por mercado (Bar chart)
-SELECT COALESCE(r.mercado, 'Sin region') AS mercado,
-       SUM(d.precio_unitario * d.cantidad - d.descuento) AS ventas,
-       SUM(d.ganancia) AS ganancia
-FROM pedido p
-JOIN detalle_pedido d ON d.id_pedido = p.id_pedido
-LEFT JOIN ubicacion u ON u.id_ubicacion = p.id_destino
-LEFT JOIN region r ON r.id_region = u.id_region
-WHERE p.estado NOT IN ('CANCELED','SUSPECTED_FRAUD')
-GROUP BY 1 ORDER BY ventas DESC;
+-- N5 Delivery status (Pie chart)
+SELECT delivery_status, COUNT(*) AS orders
+FROM orders GROUP BY 1 ORDER BY 2 DESC;
 
--- N6 Segmentos de cliente (Table)
-SELECT c.segmento,
-       COUNT(DISTINCT p.id_cliente) AS clientes,
-       COUNT(DISTINCT p.id_pedido) AS pedidos,
-       SUM(d.precio_unitario * d.cantidad - d.descuento) AS ventas,
-       ROUND(SUM(d.precio_unitario * d.cantidad - d.descuento)
-             / COUNT(DISTINCT p.id_pedido), 2) AS ticket_promedio
-FROM cliente c
-JOIN pedido p ON p.id_cliente = c.id_cliente
-JOIN detalle_pedido d ON d.id_pedido = p.id_pedido
-WHERE p.estado NOT IN ('CANCELED','SUSPECTED_FRAUD')
-GROUP BY c.segmento ORDER BY ventas DESC;
+-- N6 Sales and profit by market (Bar chart)
+SELECT COALESCE(r.market, 'No region') AS market,
+       SUM(e.net_sales) AS sales, SUM(e.profit) AS profit
+FROM vw_order_details_enriched e
+LEFT JOIN location l ON l.location_id = e.destination_location_id
+LEFT JOIN region r   ON r.region_id = l.region_id
+WHERE e.order_status NOT IN ('CANCELED','SUSPECTED_FRAUD')
+GROUP BY 1 ORDER BY sales DESC;
 
--- N7 Visitas frente a ventas por producto, sep 2017 - ene 2018 (Table)
+-- N7 Customer segments (Table)
+SELECT c.segment,
+       COUNT(DISTINCT e.customer_id) AS customers,
+       COUNT(DISTINCT e.order_id)    AS orders,
+       SUM(e.net_sales)              AS sales,
+       ROUND(SUM(e.net_sales) / COUNT(DISTINCT e.order_id), 2) AS avg_ticket
+FROM vw_order_details_enriched e
+JOIN customer c ON c.customer_id = e.customer_id
+WHERE e.order_status NOT IN ('CANCELED','SUSPECTED_FRAUD')
+GROUP BY c.segment ORDER BY sales DESC;
+
+-- N8 Web interest vs sales by product, Sep 2017 - Jan 2018 (Table)
 WITH v AS (
-  SELECT id_producto,
-         COUNT(*) FILTER (WHERE evento = 'vista') AS vistas,
-         COUNT(*) FILTER (WHERE evento = 'agregar_carrito') AS carritos
-  FROM visita_sin_repetidas GROUP BY id_producto),
+  SELECT product_id,
+         COUNT(*) FILTER (WHERE event_type = 'view')        AS views,
+         COUNT(*) FILTER (WHERE event_type = 'add_to_cart') AS carts
+  FROM vw_web_visit_deduplicated GROUP BY product_id),
 s AS (
-  SELECT d.id_producto, SUM(d.cantidad) AS unidades
-  FROM detalle_pedido d JOIN pedido p ON p.id_pedido = d.id_pedido
-  WHERE p.fecha_pedido >= '2017-09-01' AND p.estado NOT IN ('CANCELED','SUSPECTED_FRAUD')
-  GROUP BY d.id_producto)
-SELECT pr.nombre, v.vistas, v.carritos, COALESCE(s.unidades, 0) AS unidades_vendidas
-FROM v JOIN producto pr ON pr.id_producto = v.id_producto
-LEFT JOIN s ON s.id_producto = v.id_producto
-ORDER BY v.vistas DESC LIMIT 10;
+  SELECT product_id, SUM(quantity) AS units
+  FROM vw_order_details_enriched
+  WHERE order_date >= '2017-09-01' AND order_status NOT IN ('CANCELED','SUSPECTED_FRAUD')
+  GROUP BY product_id)
+SELECT p.product_name, v.views, v.carts, COALESCE(s.units, 0) AS units_sold
+FROM v JOIN product p ON p.product_id = v.product_id
+LEFT JOIN s ON s.product_id = v.product_id
+ORDER BY v.views DESC LIMIT 10;
 
--- N8 Ventas por tipo de pago (Pie chart)
-SELECT p.tipo_pago, COUNT(DISTINCT p.id_pedido) AS pedidos,
-       SUM(d.precio_unitario * d.cantidad - d.descuento) AS ventas
-FROM pedido p JOIN detalle_pedido d ON d.id_pedido = p.id_pedido
-WHERE p.estado NOT IN ('CANCELED','SUSPECTED_FRAUD')
-GROUP BY 1 ORDER BY ventas DESC;
+-- N9 Sales by payment type (Pie chart)
+SELECT payment_type, COUNT(DISTINCT order_id) AS orders, SUM(net_sales) AS sales
+FROM vw_order_details_enriched
+WHERE order_status NOT IN ('CANCELED','SUSPECTED_FRAUD')
+GROUP BY 1 ORDER BY sales DESC;
 
--- ===== BASE DE DATOS =====
--- M1 Uso de conexiones (Gauge, 0 a 100)
-SELECT COUNT(*) AS conexiones,
-       current_setting('max_connections')::int AS maximo,
-       ROUND(100.0 * COUNT(*) / current_setting('max_connections')::int, 2) AS porcentaje
+-- ===== DATABASE (DBA) =====
+-- M1 Connection usage (Gauge, 0 to 100)
+SELECT COUNT(*) AS connections,
+       current_setting('max_connections')::int AS maximum,
+       ROUND(100.0 * COUNT(*) / current_setting('max_connections')::int, 2) AS percentage
 FROM pg_stat_activity;
 
--- M2 Tamano de la base (Stat, unidad bytes IEC)
+-- M2 Database size (Stat, unit: bytes IEC)
 SELECT pg_database_size(current_database()) AS bytes;
 
--- M3 Consultas de larga duracion (Table)
-SELECT pid, usename, state, now() - query_start AS duracion,
-       LEFT(query, 80) AS consulta
+-- M3 Long-running queries (Table)
+SELECT pid, usename, state, now() - query_start AS duration, LEFT(query, 80) AS query
 FROM pg_stat_activity
 WHERE state <> 'idle' AND now() - query_start > interval '1 minute'
-ORDER BY duracion DESC;
+ORDER BY duration DESC;
 
--- M4 Sesiones bloqueadas (Stat)
-SELECT COUNT(*) AS sesiones_bloqueadas FROM pg_stat_activity
+-- M4 Blocked sessions (Stat)
+SELECT COUNT(*) AS blocked_sessions FROM pg_stat_activity
 WHERE cardinality(pg_blocking_pids(pid)) > 0;
 
--- M5 Tuplas muertas por tabla (Bar chart)
-SELECT relname AS tabla, n_dead_tup AS tuplas_muertas, n_live_tup AS tuplas_vivas,
-       ROUND(100.0 * n_dead_tup / NULLIF(n_live_tup + n_dead_tup, 0), 2) AS pct_muertas
-FROM pg_stat_user_tables ORDER BY n_dead_tup DESC LIMIT 5;
+-- M5 Dead tuples per table (Bar chart)
+SELECT relname AS table_name, n_dead_tup AS dead_tuples, n_live_tup AS live_tuples,
+       ROUND(100.0 * n_dead_tup / NULLIF(n_live_tup + n_dead_tup, 0), 2) AS dead_pct
+FROM pg_stat_user_tables WHERE schemaname = 'public'
+ORDER BY n_dead_tup DESC LIMIT 5;
+
+-- M6 Cache hit ratio (Gauge; good above 98 %)
+SELECT ROUND(100.0 * SUM(blks_hit) / NULLIF(SUM(blks_hit) + SUM(blks_read), 0), 2)
+       AS cache_hit_ratio_pct
+FROM pg_stat_database WHERE datname = current_database();
+
+-- M7 Index scans vs sequential scans per table (Table)
+SELECT relname AS table_name, seq_scan, idx_scan,
+       ROUND(100.0 * idx_scan / NULLIF(seq_scan + idx_scan, 0), 2) AS index_usage_pct,
+       pg_size_pretty(pg_total_relation_size(relid)) AS total_size
+FROM pg_stat_user_tables WHERE schemaname = 'public'
+ORDER BY pg_total_relation_size(relid) DESC;
