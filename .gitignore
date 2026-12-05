@@ -19,3 +19,8 @@ neo4j_import/*.csv
 lakehouse/
 .ipynb_checkpoints/
 **/spark-warehouse/
+
+# Lakehouse y Jupyter
+lakehouse/
+.ipynb_checkpoints/
+**/spark-warehouse/
