@@ -1,6 +1,6 @@
 # Administración de Base de Datos 2027-01 — DataCo DBA (Meridiano)
 
-Proyecto final de la asignatura **Administración de Base de Datos**: una base de datos PostgreSQL normalizada (3FN, nombres en inglés) construida a partir de los datos de *DataCo Smart Supply Chain*. El repositorio integra modelado relacional normalizado, monitoreo operativo, análisis en grafos y almacenamiento NoSQL clave-valor sobre el ecosistema DataCo.
+Proyecto final de la asignatura **Administración de Base de Datos**: una base de datos PostgreSQL normalizada (3FN) construida a partir de los datos de *DataCo Smart Supply Chain*. El repositorio integra modelado relacional normalizado, monitoreo operativo, análisis en grafos y almacenamiento NoSQL clave-valor sobre el ecosistema DataCo.
 
 - **Datos del negocio:** 180,519 líneas de pedido, 65,752 pedidos, 20,652 clientes, 122 productos y 469,977 visitas web.
 - **Sitio de demostración del negocio ficticio:** [https://ximena-tm.github.io/dataco-dba/](https://ximena-tm.github.io/dataco-dba/)
@@ -10,6 +10,11 @@ Proyecto final de la asignatura **Administración de Base de Datos**: una base d
 ## Descripción del Proyecto
 
 La base de datos OLTP **DataCo (Meridiano)** es el entregable final del curso: un esquema relacional normalizado en 3FN/BCNF, con nombres en inglés, cargado desde los archivos públicos de *DataCo Smart Supply Chain* y acompañado de índices, vistas, roles de seguridad y consultas para dashboards de monitoreo.
+
+
+###Diagrama ER
+
+
 
 ### Temas principales
 
