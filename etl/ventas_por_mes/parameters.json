@@ -1,0 +1,35 @@
+{
+  "etl": {
+    "module": "VentasPorMesETL",
+    "class": "VentasPorMesETL"
+  },
+  "spark": {
+    "app_name": "VentasPorMesETL",
+    "master": "local[*]",
+    "packages": ["org.postgresql:postgresql:42.7.3"],
+    "conf": {
+      "spark.sql.shuffle.partitions": "8"
+    }
+  },
+  "source": {
+    "url": "jdbc:postgresql://db:5432/dataco",
+    "driver": "org.postgresql.Driver",
+    "user_env": "ETL_DB_USER",
+    "password_env": "ETL_DB_PASSWORD",
+    "fetchsize": "10000",
+    "tables": {
+      "orders": "public.orders",
+      "order_item": "public.order_item"
+    }
+  },
+  "business": {
+    "excluded_status": ["CANCELED", "SUSPECTED_FRAUD"]
+  },
+  "target": {
+    "path": "/home/jovyan/work/lakehouse/analytics/ventas_por_mes",
+    "format": "parquet",
+    "mode": "overwrite",
+    "compression": "snappy",
+    "partition_by": ["anio"]
+  }
+}

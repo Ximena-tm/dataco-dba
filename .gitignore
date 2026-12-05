@@ -14,3 +14,8 @@ __pycache__/
 # Datos temporales de migración NoSQL
 web_visits.csv
 neo4j_import/*.csv
+
+# Lakehouse y Jupyter
+lakehouse/
+.ipynb_checkpoints/
+**/spark-warehouse/

@@ -44,6 +44,23 @@ services:
       - neo4jdata:/data
       - ./neo4j_import:/var/lib/neo4j/import
 
+  jupyter:
+    image: quay.io/jupyter/pyspark-notebook:latest
+    container_name: jupyter
+    ports:
+      - "127.0.0.1:8888:8888"
+      - "127.0.0.1:4040:4040"
+    environment:
+      JUPYTER_TOKEN: ${JUPYTER_TOKEN}
+      ETL_DB_USER: ${POSTGRES_USER}
+      ETL_DB_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ./etl:/home/jovyan/work/etl
+      - ./notebooks:/home/jovyan/work/notebooks
+      - ./lakehouse:/home/jovyan/work/lakehouse
+    depends_on:
+      - db
+
 volumes:
   dbdata:
   tsdata:
