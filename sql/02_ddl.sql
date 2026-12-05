@@ -3,6 +3,10 @@
 -- proves that the data respects them.
 
 -- Text cleaning: collapses spaces and turns empty strings into NULL
+
+
+
+
 CREATE FUNCTION clean_text(t TEXT) RETURNS TEXT
 LANGUAGE sql IMMUTABLE AS
 $$ SELECT NULLIF(TRIM(REGEXP_REPLACE(t, '\s+', ' ', 'g')), '') $$;

@@ -3,3 +3,14 @@ data/
 .venv/
 __pycache__/
 *.pyc
+*.dump
+
+# Entorno y credenciales
+.env
+.venv/
+__pycache__/
+*.pyc
+
+# Datos temporales de migración NoSQL
+web_visits.csv
+neo4j_import/*.csv
