@@ -4,7 +4,7 @@ Proyecto final de la asignatura **Administración de Base de Datos**: una base d
 
 - **Datos del negocio:** 180,519 líneas de pedido, 65,752 pedidos, 20,652 clientes, 122 productos y 469,977 visitas web.
 - **Sitio de demostración del negocio ficticio:** [https://ximena-tm.github.io/dataco-dba/](https://ximena-tm.github.io/dataco-dba/)
-
+- **Sitio de la presentacion en clase:** https://canva.link/v5pno36biqak756
 ---
 
 ## Descripción del Proyecto
