@@ -14,7 +14,7 @@ La base de datos OLTP **DataCo (Meridiano)** es el entregable final del curso: u
 
 ### Diagrama ER
 
-El diagrama entidad-relación completo se encuentra en `docs/er_oltp.mmd` (Mermaid) y su exportación gráfica en `er.jpg`.
+El diagrama entidad-relación completo se encuentra en `docs/diagramas/er_oltp.mmd` (Mermaid).
 
 ### Temas principales
 
@@ -65,16 +65,20 @@ El proyecto utiliza **Docker Compose** sobre la red *bridge* aislada **`meridian
 ├── etl/
 │   ├── load_staging.py          # Carga los CSV tal como están en staging
 │   ├── faker_contacts.py        # Correo y teléfono sintéticos por cliente
-│   ├── run.py                   # Orquestador de pipelines PySpark
-│   └── <pipeline>/              # Módulos ETL en POO y su parameters.json
+│   ├── 08_tablespace.sql        # Configuración del tablespace ts_sales
+│   └── <pipeline>/              # Módulo ETL en POO, run.py y parameters.json
 │
 ├── notebooks/
 │   └── exploracion_lakehouse.ipynb # Lectura y validación de tablas Parquet
 │
 ├── lakehouse/                   # Salidas analíticas Parquet + Snappy (ignorado en Git)
 ├── neo4j_import/                # Archivos de importación para Neo4j
+├── grafana/
+│   ├── provisioning/            # Datasource PostgreSQL y proveedor de dashboards
+│   └── dashboards/              # Dashboards JSON (DBA Health y Negocio)
 ├── docs/
-│   └── er_oltp.mmd              # Diagrama entidad-relación (Mermaid)
+│   └── diagramas/
+│       └── er_oltp.mmd          # Diagrama entidad-relación (Mermaid)
 │
 ├── load_dynamodb.py             # Carga de WebVisits en DynamoDB
 ├── docker-compose.yml           # Definición de todos los servicios
@@ -107,7 +111,7 @@ Los archivos de datos no están en el repositorio. Descárgalos desde [Mendeley 
 Clona el repositorio del proyecto:
 
 ```bash
-git clone [https://github.com/ximena-tm/dataco-dba.git](https://github.com/ximena-tm/dataco-dba.git)
+git clone https://github.com/ximena-tm/dataco-dba.git
 cd dataco-dba
 ```
 
@@ -115,25 +119,26 @@ cd dataco-dba
 
 ### 2. Configurar el archivo `.env`
 
-Copia la plantilla y completa las contraseñas:
+Copia la plantilla y completa las variables del entorno local:
 
 ```bash
 cp .env.example .env
 ```
 
-El archivo debe incluir las variables:
+El archivo `.env` del entorno escolar utiliza las siguientes variables y credenciales:
 
 ```env
 POSTGRES_DB=dataco
-POSTGRES_USER=postgres
-POSTGRES_PASSWORD=tu_password_postgres
-GRAFANA_PASSWORD=tu_password_grafana
+POSTGRES_USER=dba_user
+POSTGRES_PASSWORD=dba20271
 NEO4J_USER=neo4j
-NEO4J_PASSWORD=tu_password_neo4j
+NEO4J_PASSWORD=dba20271
+GRAFANA_PASSWORD=dba20271
+GRAFANA_DB_PASSWORD=dba20271
 JUPYTER_TOKEN=meridiano123
-ETL_DB_USER=postgres
-ETL_DB_PASSWORD=tu_password_postgres
 ```
+
+> **Nota:** `docker-compose.yml` inyecta automáticamente `ETL_DB_USER` y `ETL_DB_PASSWORD` dentro del contenedor `jupyter` a partir de `POSTGRES_USER` y `POSTGRES_PASSWORD`.
 
 ### 3. Iniciar el entorno
 
@@ -168,8 +173,17 @@ Ejecutar los scripts en este orden (DBeaver: abre el archivo, conexión `dataco`
 | `sql/05_verification.sql` | Conteos, registros huérfanos, reconstrucción contra `staging`, calidad de datos |
 | `sql/06_security.sql` | Roles `readonly` / `readwrite` y usuarios (configura las contraseñas después) |
 | `sql/07_grafana.sql` | Consultas de los paneles de Grafana (archivo de referencia) |
+| `etl/08_tablespace.sql` | Administración del *tablespace* `ts_sales` (`order_item` y su índice) |
 
 > **Nota:** Los resultados esperados están escritos junto a cada bloque de `05_verification.sql`.
+>
+> **Contraseña de `grafana_user`:** después de ejecutar `sql/06_security.sql`, asigna en PostgreSQL la misma contraseña configurada en `GRAFANA_DB_PASSWORD` para que Grafana se conecte automáticamente mediante el aprovisionamiento (`db:5432`, base `dataco`, `sslmode=disable`):
+>
+> ```sql
+> ALTER USER grafana_user PASSWORD 'dba20271';
+> ```
+>
+> Acceso a Grafana ([http://localhost:3000](http://localhost:3000)): usuario `admin` y contraseña `GRAFANA_PASSWORD` (`dba20271`). Los dashboards **Meridiano - DBA Health** y **Meridiano - Negocio** se cargan automáticamente en la carpeta **Meridiano**.
 
 ---
 
@@ -190,7 +204,7 @@ Una vez iniciado el entorno podrás acceder a:
 
 ## Modelo
 
-- **Fuente del diagrama:** `docs/er_oltp.mmd` (Mermaid).
+- **Fuente del diagrama:** `docs/diagramas/er_oltp.mmd` (Mermaid).
 - **Tablas:** `department`, `category`, `product`, `region`, `location`, `customer`, `shipping_mode`, `orders`, `order_item`, `web_visit`.
 - **Tablespaces:** `ts_sales` dedicado al almacenamiento de `order_item` y su índice `idx_order_item_order`.
 - **Vistas:** `vw_order_full`, `vw_order_details_enriched`, `vw_customer_directory`, `vw_web_visit_deduplicated`.
@@ -234,7 +248,7 @@ Una vez iniciado el entorno podrás acceder a:
   - Últimos 5 eventos `add_to_cart` en GSI: `4.4 ms`.
 
 ### 4. PySpark y Lakehouse Analítico (`http://localhost:8888` y `4040`)
-- Cinco pipelines modulares en POO orquestados mediante `etl/run.py` y `parameters.json`, conectando vía JDBC (`jdbc:postgresql://db:5432/dataco`, driver `org.postgresql:postgresql:42.7.3`) y escribiendo en formato **Parquet** con compresión **Snappy** y modo `overwrite`:
+- Cinco pipelines modulares en POO orquestados mediante `etl/<pipeline>/run.py` y `parameters.json`, conectando vía JDBC (`jdbc:postgresql://db:5432/dataco`, driver `org.postgresql:postgresql:42.7.3`) y escribiendo en formato **Parquet** con compresión **Snappy** y modo `overwrite`:
   - `ventas_por_mes` (particionado por `anio`)
   - `ventas_por_producto` (particionado por `category_id`)
   - `cliente_valor` (segmentación RFM al `2018-02-01` con umbrales `180` días, gasto `2500`, `5` pedidos; particionado por `segmento_valor`)
@@ -260,7 +274,7 @@ El servicio `dynamodb-admin` incluido en `docker-compose.yml` conecta internamen
 ```bash
 docker exec -it jupyter spark-submit \
   --packages org.postgresql:postgresql:42.7.3 \
-  /home/jovyan/work/etl/run.py /home/jovyan/work/etl/cliente_valor/parameters.json
+  /home/jovyan/work/etl/cliente_valor/run.py /home/jovyan/work/etl/cliente_valor/parameters.json
 ```
 
 ---

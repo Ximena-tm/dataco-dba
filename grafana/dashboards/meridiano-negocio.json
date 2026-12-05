@@ -1,0 +1,175 @@
+{
+  "uid": "meridiano-negocio",
+  "title": "Meridiano - Negocio",
+  "tags": ["meridiano", "negocio", "dataco"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "time": {
+    "from": "2015-01-01T00:00:00.000Z",
+    "to": "2018-01-31T23:59:59.000Z"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "N1 - Ventas y ganancia mensual",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 0 },
+      "datasource": { "type": "grafana-postgresql-datasource", "uid": "meridiano-pg" },
+      "fieldConfig": {
+        "defaults": { "unit": "currencyUSD" },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": { "type": "grafana-postgresql-datasource", "uid": "meridiano-pg" },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT date_trunc('month', order_date) AS time,\n       SUM(net_sales) AS sales,\n       SUM(profit)    AS profit\nFROM vw_order_details_enriched\nWHERE order_status NOT IN ('CANCELED','SUSPECTED_FRAUD') AND $__timeFilter(order_date)\nGROUP BY 1 ORDER BY 1;",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "table",
+      "title": "N2 - Rentabilidad por categoría (Top 10)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "datasource": { "type": "grafana-postgresql-datasource", "uid": "meridiano-pg" },
+      "targets": [
+        {
+          "datasource": { "type": "grafana-postgresql-datasource", "uid": "meridiano-pg" },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT c.category_name AS category,\n       SUM(e.net_sales) AS sales,\n       SUM(e.profit)    AS profit,\n       ROUND(100.0 * SUM(e.profit) / NULLIF(SUM(e.net_sales), 0), 1) AS margin_pct,\n       ROUND(100.0 * COUNT(*) FILTER (WHERE e.profit < 0) / COUNT(*), 1) AS pct_items_with_loss\nFROM vw_order_details_enriched e\nJOIN product p  ON p.product_id = e.product_id\nJOIN category c ON c.category_id = p.category_id\nWHERE e.order_status NOT IN ('CANCELED','SUSPECTED_FRAUD')\nGROUP BY c.category_id, c.category_name ORDER BY profit DESC LIMIT 10;",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "barchart",
+      "title": "N3 - Pedidos a tiempo vs retrasados por modo de envío",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "datasource": { "type": "grafana-postgresql-datasource", "uid": "meridiano-pg" },
+      "options": {
+        "stacking": "normal"
+      },
+      "targets": [
+        {
+          "datasource": { "type": "grafana-postgresql-datasource", "uid": "meridiano-pg" },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT shipping_mode AS \"Shipping mode\",\n       COUNT(*) FILTER (WHERE actual_shipping_days <= scheduled_shipping_days) AS \"On time\",\n       COUNT(*) FILTER (WHERE actual_shipping_days >  scheduled_shipping_days) AS \"Late\"\nFROM vw_order_full\nWHERE shipping_date IS NOT NULL AND order_status NOT IN ('CANCELED','SUSPECTED_FRAUD')\nGROUP BY shipping_mode ORDER BY 3 DESC;",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "barchart",
+      "title": "N4 - Días prometidos vs reales por modo de envío",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+      "datasource": { "type": "grafana-postgresql-datasource", "uid": "meridiano-pg" },
+      "targets": [
+        {
+          "datasource": { "type": "grafana-postgresql-datasource", "uid": "meridiano-pg" },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT shipping_mode AS \"Shipping mode\",\n       ROUND(AVG(scheduled_shipping_days), 2) AS \"Promised days\",\n       ROUND(AVG(actual_shipping_days), 2)    AS \"Actual days\"\nFROM vw_order_full\nWHERE shipping_date IS NOT NULL AND order_status NOT IN ('CANCELED','SUSPECTED_FRAUD')\nGROUP BY shipping_mode ORDER BY 3 DESC;",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "piechart",
+      "title": "N5 - Estado de entrega",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+      "datasource": { "type": "grafana-postgresql-datasource", "uid": "meridiano-pg" },
+      "targets": [
+        {
+          "datasource": { "type": "grafana-postgresql-datasource", "uid": "meridiano-pg" },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT delivery_status, COUNT(*) AS orders\nFROM orders GROUP BY 1 ORDER BY 2 DESC;",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "barchart",
+      "title": "N6 - Ventas y ganancia por mercado",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 24 },
+      "datasource": { "type": "grafana-postgresql-datasource", "uid": "meridiano-pg" },
+      "targets": [
+        {
+          "datasource": { "type": "grafana-postgresql-datasource", "uid": "meridiano-pg" },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT COALESCE(r.market, 'No region') AS market,\n       SUM(e.net_sales) AS sales, SUM(e.profit) AS profit\nFROM vw_order_details_enriched e\nLEFT JOIN location l ON l.location_id = e.destination_location_id\nLEFT JOIN region r   ON r.region_id = l.region_id\nWHERE e.order_status NOT IN ('CANCELED','SUSPECTED_FRAUD')\nGROUP BY 1 ORDER BY sales DESC;",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "table",
+      "title": "N7 - Segmentos de clientes",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 24 },
+      "datasource": { "type": "grafana-postgresql-datasource", "uid": "meridiano-pg" },
+      "targets": [
+        {
+          "datasource": { "type": "grafana-postgresql-datasource", "uid": "meridiano-pg" },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT c.segment,\n       COUNT(DISTINCT e.customer_id) AS customers,\n       COUNT(DISTINCT e.order_id)    AS orders,\n       SUM(e.net_sales)              AS sales,\n       ROUND(SUM(e.net_sales) / COUNT(DISTINCT e.order_id), 2) AS avg_ticket\nFROM vw_order_details_enriched e\nJOIN customer c ON c.customer_id = e.customer_id\nWHERE e.order_status NOT IN ('CANCELED','SUSPECTED_FRAUD')\nGROUP BY c.segment ORDER BY sales DESC;",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "table",
+      "title": "N8 - Interés web vs ventas por producto (Sep 2017 - Ene 2018)",
+      "gridPos": { "h": 8, "w": 14, "x": 0, "y": 32 },
+      "datasource": { "type": "grafana-postgresql-datasource", "uid": "meridiano-pg" },
+      "targets": [
+        {
+          "datasource": { "type": "grafana-postgresql-datasource", "uid": "meridiano-pg" },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH v AS (\n  SELECT product_id,\n         COUNT(*) FILTER (WHERE event_type = 'view')        AS views,\n         COUNT(*) FILTER (WHERE event_type = 'add_to_cart') AS carts\n  FROM vw_web_visit_deduplicated GROUP BY product_id),\ns AS (\n  SELECT product_id, SUM(quantity) AS units\n  FROM vw_order_details_enriched\n  WHERE order_date >= '2017-09-01' AND order_status NOT IN ('CANCELED','SUSPECTED_FRAUD')\n  GROUP BY product_id)\nSELECT p.product_name, v.views, v.carts, COALESCE(s.units, 0) AS units_sold\nFROM v JOIN product p ON p.product_id = v.product_id\nLEFT JOIN s ON s.product_id = v.product_id\nORDER BY v.views DESC LIMIT 10;",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "piechart",
+      "title": "N9 - Ventas por método de pago",
+      "gridPos": { "h": 8, "w": 10, "x": 14, "y": 32 },
+      "datasource": { "type": "grafana-postgresql-datasource", "uid": "meridiano-pg" },
+      "targets": [
+        {
+          "datasource": { "type": "grafana-postgresql-datasource", "uid": "meridiano-pg" },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT payment_type, COUNT(DISTINCT order_id) AS orders, SUM(net_sales) AS sales\nFROM vw_order_details_enriched\nWHERE order_status NOT IN ('CANCELED','SUSPECTED_FRAUD')\nGROUP BY 1 ORDER BY sales DESC;",
+          "refId": "A"
+        }
+      ]
+    }
+  ]
+}

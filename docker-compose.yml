@@ -12,17 +12,32 @@ services:
       - dbdata:/var/lib/postgresql/data
       - tsdata:/var/lib/postgresql/tablespaces
       - ./sql/00_init.sql:/docker-entrypoint-initdb.d/00_init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - meridiano-net
 
   grafana:
     image: grafana/grafana
     environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD}
     ports:
       - "127.0.0.1:3000:3000"
     volumes:
       - grafanadata:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
     depends_on:
-      - db
+      db:
+        condition: service_healthy
+    networks:
+      - meridiano-net
 
   dynamodb:
     image: amazon/dynamodb-local
@@ -32,6 +47,22 @@ services:
       - "127.0.0.1:8000:8000"
     volumes:
       - dynamodata:/home/dynamodblocal/data
+    networks:
+      - meridiano-net
+
+  dynamodb-admin:
+    image: aaronshaf/dynamodb-admin
+    environment:
+      DYNAMO_ENDPOINT: http://dynamodb:8000
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: local
+      AWS_SECRET_ACCESS_KEY: local
+    ports:
+      - "127.0.0.1:8001:8001"
+    depends_on:
+      - dynamodb
+    networks:
+      - meridiano-net
 
   neo4j:
     image: neo4j:5
@@ -43,6 +74,8 @@ services:
     volumes:
       - neo4jdata:/data
       - ./neo4j_import:/var/lib/neo4j/import
+    networks:
+      - meridiano-net
 
   jupyter:
     image: quay.io/jupyter/pyspark-notebook:latest
@@ -59,7 +92,15 @@ services:
       - ./notebooks:/home/jovyan/work/notebooks
       - ./lakehouse:/home/jovyan/work/lakehouse
     depends_on:
-      - db
+      db:
+        condition: service_healthy
+    networks:
+      - meridiano-net
+
+networks:
+  meridiano-net:
+    name: meridiano-net
+    driver: bridge
 
 volumes:
   dbdata:
