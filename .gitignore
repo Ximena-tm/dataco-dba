@@ -1,24 +1,16 @@
-.env
-data/
-.venv/
-__pycache__/
-*.pyc
-*.dump
-
 # Entorno y credenciales
 .env
 .venv/
 __pycache__/
 *.pyc
 
+# Datos y respaldos locales
+data/
+*.dump
+
 # Datos temporales de migración NoSQL
 web_visits.csv
-neo4j_import/*.csv
-
-# Lakehouse y Jupyter
-lakehouse/
-.ipynb_checkpoints/
-**/spark-warehouse/
+neo4j_import/
 
 # Lakehouse y Jupyter
 lakehouse/

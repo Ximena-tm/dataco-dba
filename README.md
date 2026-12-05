@@ -53,7 +53,7 @@ El proyecto utiliza **Docker Compose** sobre la red *bridge* aislada **`meridian
 │   └── tokenized_access_logs.csv
 │
 ├── sql/
-│   ├── 00_init.sql              # Crea el esquema staging y tablespaces
+│   ├── 00_init.sql              # Crea el esquema staging
 │   ├── 01_profiling.sql         # Dependencias funcionales (solo lectura)
 │   ├── 02_ddl.sql               # 10 tablas, restricciones y funciones auxiliares
 │   ├── 03_load.sql              # Limpieza y carga desde staging
@@ -143,6 +143,7 @@ JUPYTER_TOKEN=meridiano123
 ### 3. Iniciar el entorno
 
 ```bash
+mkdir -p notebooks lakehouse neo4j_import
 docker compose up -d
 docker compose ps   # Verificar que los servicios estén activos en meridiano-net
 ```
@@ -184,6 +185,12 @@ Ejecutar los scripts en este orden (DBeaver: abre el archivo, conexión `dataco`
 > ```
 >
 > Acceso a Grafana ([http://localhost:3000](http://localhost:3000)): usuario `admin` y contraseña `GRAFANA_PASSWORD` (`dba20271`). Los dashboards **Meridiano - DBA Health** y **Meridiano - Negocio** se cargan automáticamente en la carpeta **Meridiano**.
+>
+> **Preparación para `etl/08_tablespace.sql`:** antes de crear `ts_sales`, crea el directorio dentro del contenedor `db` con propietario `postgres`:
+>
+> ```bash
+> docker exec -u root db bash -c "mkdir -p /var/lib/postgresql/tablespaces/ts_sales && chown postgres:postgres /var/lib/postgresql/tablespaces/ts_sales"
+> ```
 
 ---
 
