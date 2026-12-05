@@ -1,43 +1,46 @@
 # Administración de Base de Datos 2027-01 — DataCo DBA (Meridiano)
 
-Proyecto final de la asignatura **Administración de Base de Datos**: una base de datos PostgreSQL normalizada (3FN) construida a partir de los datos de *DataCo Smart Supply Chain*. El repositorio integra modelado relacional normalizado, monitoreo operativo, análisis en grafos y almacenamiento NoSQL clave-valor sobre el ecosistema DataCo.
+Proyecto final de la asignatura **Administración de Base de Datos**: una base de datos PostgreSQL normalizada (3FN) construida a partir de los datos de *DataCo Smart Supply Chain*. El repositorio integra modelado relacional normalizado, monitoreo operativo, análisis en grafos, almacenamiento NoSQL clave-valor y procesamiento analítico en PySpark hacia un *Lakehouse* en Parquet sobre el ecosistema DataCo.
 
 - **Datos del negocio:** 180,519 líneas de pedido, 65,752 pedidos, 20,652 clientes, 122 productos y 469,977 visitas web.
 - **Sitio de demostración del negocio ficticio:** [https://ximena-tm.github.io/dataco-dba/](https://ximena-tm.github.io/dataco-dba/)
 - **Sitio de la presentacion en clase:** https://canva.link/v5pno36biqak756
+
 ---
 
 ## Descripción del Proyecto
 
-La base de datos OLTP **DataCo (Meridiano)** es el entregable final del curso: un esquema relacional normalizado en 3FN/BCNF, con nombres en inglés, cargado desde los archivos públicos de *DataCo Smart Supply Chain* y acompañado de índices, vistas, roles de seguridad y consultas para dashboards de monitoreo.
+La base de datos OLTP **DataCo (Meridiano)** es el entregable final del curso: un esquema relacional normalizado en 3FN/BCNF, con nombres en inglés, cargado desde los archivos públicos de *DataCo Smart Supply Chain* y acompañado de *tablespaces* dedicados (`ts_sales`), índices, vistas, roles de seguridad, respaldos automatizados (`pg_dump` + WAL) y consultas para dashboards de monitoreo.
 
+### Diagrama ER
 
-###Diagrama ER
-
-
+El diagrama entidad-relación completo se encuentra en `docs/er_oltp.mmd` (Mermaid) y su exportación gráfica en `er.jpg`.
 
 ### Temas principales
 
-- Arquitectura de Sistemas Gestores de Bases de Datos.
+- Arquitectura de Sistemas Gestores de Bases de Datos y redes aisladas en contenedores (`meridiano-net`).
 - Modelado relacional normalizado (3FN / BCNF) y verificación de dependencias funcionales.
-- Administración de usuarios, roles y privilegios (`readonly` / `readwrite`).
-- Optimización de consultas e índices.
-- Monitoreo del rendimiento del sistema con Grafana y métricas reales de PostgreSQL.
-- Integración con bases de datos orientadas a grafos (Neo4j) y NoSQL clave-valor (DynamoDB).
+- Administración de almacenamiento (*tablespaces*), usuarios, roles y privilegios (`readonly` / `readwrite`).
+- Optimización de consultas e índices (`EXPLAIN (ANALYZE, BUFFERS)`).
+- Monitoreo del rendimiento del sistema con Grafana y métricas reales de PostgreSQL, además de respaldo físico/lógico con `databasus`.
+- Integración con bases de datos orientadas a grafos (Neo4j), NoSQL clave-valor (DynamoDB) y pipelines ETL en PySpark hacia Parquet.
 
 ---
 
 ## Entorno de Desarrollo
 
-El proyecto utiliza **Docker Compose** para desplegar automáticamente todos los servicios necesarios.
+El proyecto utiliza **Docker Compose** sobre la red *bridge* aislada **`meridiano-net`** para desplegar automáticamente todos los servicios necesarios. Dentro de `meridiano-net`, los contenedores se comunican por nombre de servicio y puerto interno nativo, mientras exponen puertos locales hacia el host (`127.0.0.1`).
 
-| Servicio | Motor / Imagen | Puerto Local | Propósito |
-| :--- | :--- | :---: | :--- |
-| `db` | `postgres:16` | `6543` | Base transaccional normalizada (3NF / BCNF) |
-| `grafana` | `grafana/grafana` | `3000` | Dashboards de negocio y salud del gestor (*Meridiano - DBA Health*) |
-| `neo4j` | `neo4j:5` | `7474` / `7687` | Base orientada a grafos para análisis de co-compra y relaciones |
-| `dynamodb` | `amazon/dynamodb-local` | `8000` | Almacenamiento NoSQL para eventos de navegación (`web_visit`) |
-| `dynamodb-admin` | `aaronshaf/dynamodb-admin` | `8001` | Interfaz web de inspección y consultas para DynamoDB Local |
+| Servicio | Motor / Imagen | Puerto Interno | Puerto Local (Host) | Propósito |
+| :--- | :--- | :---: | :---: | :--- |
+| `db` | `postgres:16` | `5432` | `6543` | Base transaccional normalizada (3FN / BCNF) y *tablespace* `ts_sales` |
+| `grafana` | `grafana/grafana` | `3000` | `3000` | Dashboards de negocio y salud del gestor (*Meridiano - DBA Health*) |
+| `neo4j` | `neo4j:5` | `7474` / `7687` | `7474` / `7687` | Base orientada a grafos para análisis de co-compra y relaciones |
+| `dynamodb` | `amazon/dynamodb-local` | `8000` | `8000` | Almacenamiento NoSQL para eventos de navegación (`web_visit`) |
+| `dynamodb-admin` | `aaronshaf/dynamodb-admin` | `8001` | `8001` | Interfaz web conectada internamente a `http://dynamodb:8000` en `meridiano-net` |
+| `jupyter` | `quay.io/jupyter/pyspark-notebook` | `8888` / `4040` | `8888` / `4040` | JupyterLab y Spark UI para ejecución de ETLs y consulta del *Lakehouse* |
+
+> **Respaldos (`databasus`):** La estrategia de respaldo continuo (`pg_dump` + archivado WAL) se gestiona mediante la herramienta externa de respaldo DBA (`databasus`) conectada al servicio `db`.
 
 ---
 
@@ -50,7 +53,7 @@ El proyecto utiliza **Docker Compose** para desplegar automáticamente todos los
 │   └── tokenized_access_logs.csv
 │
 ├── sql/
-│   ├── 00_init.sql              # Crea el esquema staging
+│   ├── 00_init.sql              # Crea el esquema staging y tablespaces
 │   ├── 01_profiling.sql         # Dependencias funcionales (solo lectura)
 │   ├── 02_ddl.sql               # 10 tablas, restricciones y funciones auxiliares
 │   ├── 03_load.sql              # Limpieza y carga desde staging
@@ -61,8 +64,15 @@ El proyecto utiliza **Docker Compose** para desplegar automáticamente todos los
 │
 ├── etl/
 │   ├── load_staging.py          # Carga los CSV tal como están en staging
-│   └── faker_contacts.py        # Correo y teléfono sintéticos por cliente
+│   ├── faker_contacts.py        # Correo y teléfono sintéticos por cliente
+│   ├── run.py                   # Orquestador de pipelines PySpark
+│   └── <pipeline>/              # Módulos ETL en POO y su parameters.json
 │
+├── notebooks/
+│   └── exploracion_lakehouse.ipynb # Lectura y validación de tablas Parquet
+│
+├── lakehouse/                   # Salidas analíticas Parquet + Snappy (ignorado en Git)
+├── neo4j_import/                # Archivos de importación para Neo4j
 ├── docs/
 │   └── er_oltp.mmd              # Diagrama entidad-relación (Mermaid)
 │
@@ -97,7 +107,7 @@ Los archivos de datos no están en el repositorio. Descárgalos desde [Mendeley 
 Clona el repositorio del proyecto:
 
 ```bash
-git clone https://github.com/ximena-tm/dataco-dba.git
+git clone [https://github.com/ximena-tm/dataco-dba.git](https://github.com/ximena-tm/dataco-dba.git)
 cd dataco-dba
 ```
 
@@ -114,19 +124,22 @@ cp .env.example .env
 El archivo debe incluir las variables:
 
 ```env
-POSTGRES_DB=...
-POSTGRES_USER=...
-POSTGRES_PASSWORD=...
-GRAFANA_PASSWORD=...
-NEO4J_USER=...
-NEO4J_PASSWORD=...
+POSTGRES_DB=dataco
+POSTGRES_USER=postgres
+POSTGRES_PASSWORD=tu_password_postgres
+GRAFANA_PASSWORD=tu_password_grafana
+NEO4J_USER=neo4j
+NEO4J_PASSWORD=tu_password_neo4j
+JUPYTER_TOKEN=meridiano123
+ETL_DB_USER=postgres
+ETL_DB_PASSWORD=tu_password_postgres
 ```
 
 ### 3. Iniciar el entorno
 
 ```bash
 docker compose up -d
-docker compose ps   # Verificar que los servicios estén activos
+docker compose ps   # Verificar que los servicios estén activos en meridiano-net
 ```
 
 ### 4. Entorno virtual y carga inicial
@@ -142,7 +155,7 @@ python etl/load_staging.py   # Carga los archivos CSV tal como están en el esqu
 
 ## Ejecución de los Scripts
 
-Ejecutar los scripts en este orden (DBeaver: abre el archivo, conexión `dataco`, `Alt+X`):
+Ejecutar los scripts en este orden (DBeaver: abre el archivo, conexión `dataco` en `localhost:6543`, `Alt+X`):
 
 | Script | Qué hace |
 | :--- | :--- |
@@ -166,10 +179,12 @@ Una vez iniciado el entorno podrás acceder a:
 
 | Servicio | URL |
 | :--- | :--- |
-| **Grafana (Meridiano - DBA Health)** | [http://localhost:3000](http://localhost:3000) |
+| **Grafana (Meridiano - DBA Health y Negocio)** | [http://localhost:3000](http://localhost:3000) |
 | **Neo4j Browser** | [http://localhost:7474](http://localhost:7474) |
-| **DynamoDB Local** | [http://localhost:8000](http://localhost:8000) |
-| **DynamoDB Admin** | [http://localhost:8001](http://localhost:8001) |
+| **DynamoDB Local (API)** | [http://localhost:8000](http://localhost:8000) |
+| **DynamoDB Admin (Visor Web)** | [http://localhost:8001](http://localhost:8001) |
+| **JupyterLab (PySpark)** | [http://localhost:8888](http://localhost:8888) |
+| **Apache Spark UI** | [http://localhost:4040](http://localhost:4040) |
 
 ---
 
@@ -177,6 +192,7 @@ Una vez iniciado el entorno podrás acceder a:
 
 - **Fuente del diagrama:** `docs/er_oltp.mmd` (Mermaid).
 - **Tablas:** `department`, `category`, `product`, `region`, `location`, `customer`, `shipping_mode`, `orders`, `order_item`, `web_visit`.
+- **Tablespaces:** `ts_sales` dedicado al almacenamiento de `order_item` y su índice `idx_order_item_order`.
 - **Vistas:** `vw_order_full`, `vw_order_details_enriched`, `vw_customer_directory`, `vw_web_visit_deduplicated`.
 
 ---
@@ -194,46 +210,57 @@ Una vez iniciado el entorno podrás acceder a:
 ## Componentes Validados
 
 ### 1. PostgreSQL y Grafana (`http://localhost:3000`)
-* Esquema relacional normalizado en 3NF/BCNF (`customer`, `category`, `product`, `orders`, `order_item`, `web_visit`, entre otras).
-* Dashboard **Meridiano - DBA Health** con 7 paneles operativos (M1 a M7) conectados a métricas reales de PostgreSQL.
+- Esquema relacional normalizado en 3FN/BCNF (`customer`, `category`, `product`, `orders`, `order_item`, `web_visit`, entre otras).
+- Optimización de consultas por rango de fecha con `idx_orders_order_date` (`0.383 ms` y `46` buffers leídos).
+- Dashboard **Meridiano - DBA Health** con 7 paneles operativos (M1 a M7) conectados a métricas reales de PostgreSQL, junto con el tablero **Meridiano Negocio**.
 
 ### 2. Neo4j — Análisis en Grafos (`http://localhost:7474`)
-* Entidades y relaciones cargadas desde PostgreSQL (excluyendo órdenes `CANCELED` y `SUSPECTED_FRAUD`):
-  * **Nodos:** 62,897 `Order`, 20,652 `Customer`, 122 `Product`, 51 `Category`.
-  * **Relaciones:** 152,903 `CONTAINS`, 62,897 `PLACED`, 121 `IN_CATEGORY`.
-* **Hallazgos principales:**
-  * **Co-compra (Market Basket):** El par más frecuente es *Perfect Fitness Perfect Rip Deck* + *Nike Men's CJ Elite 2 TD Football Cleat* (5,924 órdenes compartidas, consulta resuelta en 599 ms).
-  * **Rentabilidad por categoría:** *Fishing* lidera en ganancia total ($641,323.24 en 14,527 ítems), seguido de *Cleats* ($405,363.80 en 19,542 ítems) y *Camping & Hiking* ($360,839.62 en 11,787 ítems).
+- Entidades y relaciones cargadas desde PostgreSQL (excluyendo órdenes `CANCELED` y `SUSPECTED_FRAUD`):
+  - **Nodos:** 62,897 `Order`, 20,652 `Customer`, 122 `Product`, 51 `Category`.
+  - **Relaciones:** 152,903 `CONTAINS`, 62,897 `PLACED`, 121 `IN_CATEGORY`.
+- **Hallazgos principales:**
+  - **Co-compra (Market Basket):** El par más frecuente es *Perfect Fitness Perfect Rip Deck* + *Nike Men's CJ Elite 2 TD Football Cleat* (5,924 órdenes compartidas, consulta resuelta en 599 ms).
+  - **Rentabilidad por categoría:** *Fishing* lidera en ganancia total ($641,323.24 en 14,527 ítems), seguido de *Cleats* ($405,363.80 en 19,542 ítems) y *Camping & Hiking* ($360,839.62 en 11,787 ítems).
 
 ### 3. DynamoDB Local — Eventos Web (`http://localhost:8000` y `8001`)
-* Tabla `WebVisits` cargada mediante `load_dynamodb.py` (10,000 eventos recientes de `web_visit` en 26.80 s).
-* **Diseño de llaves e índices:**
-  * **Partition Key (PK):** `product_id` (Number)
-  * **Sort Key (SK):** `visit_ts_id` (String, `YYYY-MM-DDTHH:MM:SS#visit_id`)
-  * **Global Secondary Index (`EventTypeIndex`):** `event_type` (PK) + `visit_ts_id` (SK)
-* **Rendimiento validado sin Scan:**
-  * Consulta por producto (PK + SK descendente): `90.3 ms`.
-  * Conteo de eventos `add_to_cart` en GSI (2,829 registros): `37.8 ms`.
-  * Últimos 5 eventos `add_to_cart` en GSI: `4.4 ms`.
+- Tabla `WebVisits` cargada mediante `load_dynamodb.py` (10,000 eventos recientes de `web_visit` en 26.80 s).
+- **Diseño de llaves e índices:**
+  - **Partition Key (PK):** `product_id` (Number)
+  - **Sort Key (SK):** `visit_ts_id` (String, `YYYY-MM-DDTHH:MM:SS#visit_id`)
+  - **Global Secondary Index (`EventTypeIndex`):** `event_type` (PK) + `visit_ts_id` (SK)
+- **Rendimiento validado sin Scan:**
+  - Consulta por producto (PK + SK descendente): `90.3 ms`.
+  - Conteo de eventos `add_to_cart` en GSI (2,829 registros): `37.8 ms`.
+  - Últimos 5 eventos `add_to_cart` en GSI: `4.4 ms`.
+
+### 4. PySpark y Lakehouse Analítico (`http://localhost:8888` y `4040`)
+- Cinco pipelines modulares en POO orquestados mediante `etl/run.py` y `parameters.json`, conectando vía JDBC (`jdbc:postgresql://db:5432/dataco`, driver `org.postgresql:postgresql:42.7.3`) y escribiendo en formato **Parquet** con compresión **Snappy** y modo `overwrite`:
+  - `ventas_por_mes` (particionado por `anio`)
+  - `ventas_por_producto` (particionado por `category_id`)
+  - `cliente_valor` (segmentación RFM al `2018-02-01` con umbrales `180` días, gasto `2500`, `5` pedidos; particionado por `segmento_valor`)
+  - `ventas_region_categoria`
+  - `estado_pedidos_diario`
+- Validación de esquemas y conteos desde `notebooks/exploracion_lakehouse.ipynb`.
 
 ---
 
-## Ejecución de la Carga a DynamoDB
+## Ejecución de la Carga a DynamoDB y ETLs PySpark
+
+### Carga e inspección en DynamoDB
 
 ```bash
 source .venv/bin/activate
 python load_dynamodb.py
 ```
 
-Para inspeccionar la tabla `WebVisits` y el índice `EventTypeIndex` desde el navegador (`http://localhost:8001`):
+El servicio `dynamodb-admin` incluido en `docker-compose.yml` conecta internamente con `http://dynamodb:8000` dentro de `meridiano-net` y expone la interfaz web de consulta en [http://localhost:8001](http://localhost:8001).
+
+### Ejecución de ETLs en PySpark
 
 ```bash
-docker run -d --name dynamodb-admin --network host \
-  -e DYNAMO_ENDPOINT=http://127.0.0.1:8000 \
-  -e AWS_REGION=us-east-1 \
-  -e AWS_ACCESS_KEY_ID=local \
-  -e AWS_SECRET_ACCESS_KEY=local \
-  aaronshaf/dynamodb-admin
+docker exec -it jupyter spark-submit \
+  --packages org.postgresql:postgresql:42.7.3 \
+  /home/jovyan/work/etl/run.py /home/jovyan/work/etl/cliente_valor/parameters.json
 ```
 
 ---
