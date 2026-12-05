@@ -33,7 +33,7 @@ services:
     volumes:
       - dynamodata:/home/dynamodblocal/data
 
-  neo4j:
+neo4j:
     image: neo4j:5
     environment:
       NEO4J_AUTH: ${NEO4J_USER}/${NEO4J_PASSWORD}
@@ -42,6 +42,7 @@ services:
       - "127.0.0.1:7687:7687"
     volumes:
       - neo4jdata:/data
+      - ./neo4j_import:/var/lib/neo4j/import
 
 volumes:
   dbdata:
